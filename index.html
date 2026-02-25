@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LiteNote - 轻量笔记</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="logo">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 19l7-7 3 3-7 7-3-3z"></path>
+          <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"></path>
+          <path d="M2 2l7.586 7.586"></path>
+          <circle cx="11" cy="11" r="2"></circle>
+        </svg>
+        <span>LiteNote</span>
+      </div>
+      <button class="icon-btn" id="toggleSidebar" title="收起侧边栏">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M11 19l-7-7 7-7"></path>
+        </svg>
+      </button>
+    </div>
+
+    <div class="sidebar-actions">
+      <button class="new-note-btn" id="newNoteBtn">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="12" y1="5" x2="12" y2="19"></line>
+          <line x1="5" y1="12" x2="19" y2="12"></line>
+        </svg>
+        新建笔记
+      </button>
+    </div>
+
+    <div class="search-box">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="11" cy="11" r="8"></circle>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+      </svg>
+      <input type="text" id="searchInput" placeholder="搜索笔记...">
+    </div>
+
+    <nav class="note-list" id="noteList">
+      <!-- Notes populated by JS -->
+    </nav>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="main-content" id="mainContent">
+    <!-- Empty state -->
+    <div class="empty-state" id="emptyState">
+      <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+        <polyline points="14 2 14 8 20 8"></polyline>
+        <line x1="16" y1="13" x2="8" y2="13"></line>
+        <line x1="16" y1="17" x2="8" y2="17"></line>
+        <polyline points="10 9 9 9 8 9"></polyline>
+      </svg>
+      <h2>选择或创建一个笔记</h2>
+      <p>在左侧选择已有笔记，或点击"新建笔记"开始</p>
+    </div>
+
+    <!-- Editor -->
+    <div class="editor-container" id="editorContainer" style="display:none;">
+      <div class="editor-header">
+        <input type="text" class="note-title" id="noteTitle" placeholder="无标题">
+        <div class="editor-meta">
+          <span id="noteDate"></span>
+        </div>
+        <div class="editor-actions">
+          <button class="icon-btn danger" id="deleteNoteBtn" title="删除笔记">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Toolbar -->
+      <div class="toolbar" id="toolbar">
+        <div class="toolbar-group">
+          <button class="toolbar-btn" data-command="formatBlock" data-value="H1" title="标题1">H1</button>
+          <button class="toolbar-btn" data-command="formatBlock" data-value="H2" title="标题2">H2</button>
+          <button class="toolbar-btn" data-command="formatBlock" data-value="H3" title="标题3">H3</button>
+        </div>
+        <div class="toolbar-divider"></div>
+        <div class="toolbar-group">
+          <button class="toolbar-btn" data-command="bold" title="粗体">
+            <strong>B</strong>
+          </button>
+          <button class="toolbar-btn" data-command="italic" title="斜体">
+            <em>I</em>
+          </button>
+          <button class="toolbar-btn" data-command="underline" title="下划线">
+            <u>U</u>
+          </button>
+          <button class="toolbar-btn" data-command="strikeThrough" title="删除线">
+            <s>S</s>
+          </button>
+        </div>
+        <div class="toolbar-divider"></div>
+        <div class="toolbar-group">
+          <button class="toolbar-btn" data-command="insertUnorderedList" title="无序列表">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="8" y1="6" x2="21" y2="6"></line>
+              <line x1="8" y1="12" x2="21" y2="12"></line>
+              <line x1="8" y1="18" x2="21" y2="18"></line>
+              <line x1="3" y1="6" x2="3.01" y2="6"></line>
+              <line x1="3" y1="12" x2="3.01" y2="12"></line>
+              <line x1="3" y1="18" x2="3.01" y2="18"></line>
+            </svg>
+          </button>
+          <button class="toolbar-btn" data-command="insertOrderedList" title="有序列表">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="10" y1="6" x2="21" y2="6"></line>
+              <line x1="10" y1="12" x2="21" y2="12"></line>
+              <line x1="10" y1="18" x2="21" y2="18"></line>
+              <path d="M4 6h1v4"></path>
+              <path d="M4 10h2"></path>
+              <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"></path>
+            </svg>
+          </button>
+        </div>
+        <div class="toolbar-divider"></div>
+        <div class="toolbar-group">
+          <button class="toolbar-btn" id="addImageBtn" title="插入图片">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+              <circle cx="8.5" cy="8.5" r="1.5"></circle>
+              <polyline points="21 15 16 10 5 21"></polyline>
+            </svg>
+          </button>
+          <button class="toolbar-btn" id="addLinkBtn" title="插入链接">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+            </svg>
+          </button>
+          <button class="toolbar-btn" id="addVoiceBtn" title="语音输入">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+              <line x1="12" y1="19" x2="12" y2="23"></line>
+              <line x1="8" y1="23" x2="16" y2="23"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="toolbar-divider"></div>
+        <div class="toolbar-group">
+          <button class="toolbar-btn" data-command="formatBlock" data-value="BLOCKQUOTE" title="引用">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M6 17h3l2-4V7H5v6h3"></path>
+              <path d="M14 17h3l2-4V7h-6v6h3"></path>
+            </svg>
+          </button>
+          <button class="toolbar-btn" id="addCodeBtn" data-command="formatBlock" data-value="PRE" title="代码块">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="16 18 22 12 16 6"></polyline>
+              <polyline points="8 6 2 12 8 18"></polyline>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Content editor -->
+      <div class="editor-body" id="editorBody" contenteditable="true" data-placeholder="输入 '/' 查看可用命令，或直接开始输入..."></div>
+
+      <!-- Slash command menu -->
+      <div class="slash-menu" id="slashMenu" style="display:none;">
+        <div class="slash-menu-item" data-type="h1">
+          <div class="slash-icon">H1</div>
+          <div class="slash-label">
+            <strong>标题 1</strong>
+            <span>大标题</span>
+          </div>
+        </div>
+        <div class="slash-menu-item" data-type="h2">
+          <div class="slash-icon">H2</div>
+          <div class="slash-label">
+            <strong>标题 2</strong>
+            <span>中标题</span>
+          </div>
+        </div>
+        <div class="slash-menu-item" data-type="h3">
+          <div class="slash-icon">H3</div>
+          <div class="slash-label">
+            <strong>标题 3</strong>
+            <span>小标题</span>
+          </div>
+        </div>
+        <div class="slash-menu-item" data-type="ul">
+          <div class="slash-icon">&#8226;</div>
+          <div class="slash-label">
+            <strong>无序列表</strong>
+            <span>项目符号列表</span>
+          </div>
+        </div>
+        <div class="slash-menu-item" data-type="ol">
+          <div class="slash-icon">1.</div>
+          <div class="slash-label">
+            <strong>有序列表</strong>
+            <span>编号列表</span>
+          </div>
+        </div>
+        <div class="slash-menu-item" data-type="quote">
+          <div class="slash-icon">&ldquo;</div>
+          <div class="slash-label">
+            <strong>引用</strong>
+            <span>引用块</span>
+          </div>
+        </div>
+        <div class="slash-menu-item" data-type="code">
+          <div class="slash-icon">&lt;/&gt;</div>
+          <div class="slash-label">
+            <strong>代码块</strong>
+            <span>代码片段</span>
+          </div>
+        </div>
+        <div class="slash-menu-item" data-type="image">
+          <div class="slash-icon">&#x1f5bc;</div>
+          <div class="slash-label">
+            <strong>图片</strong>
+            <span>上传图片</span>
+          </div>
+        </div>
+        <div class="slash-menu-item" data-type="link">
+          <div class="slash-icon">&#128279;</div>
+          <div class="slash-label">
+            <strong>链接</strong>
+            <span>网页链接</span>
+          </div>
+        </div>
+        <div class="slash-menu-item" data-type="voice">
+          <div class="slash-icon">&#127908;</div>
+          <div class="slash-label">
+            <strong>语音</strong>
+            <span>语音录入转文字</span>
+          </div>
+        </div>
+        <div class="slash-menu-item" data-type="divider">
+          <div class="slash-icon">&#8212;</div>
+          <div class="slash-label">
+            <strong>分割线</strong>
+            <span>水平分割线</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Voice recording modal -->
+  <div class="modal-overlay" id="voiceModal" style="display:none;">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>语音录入</h3>
+        <button class="icon-btn" id="closeVoiceModal">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body voice-modal-body">
+        <div class="voice-visualizer" id="voiceVisualizer">
+          <div class="voice-circle" id="voiceCircle">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+              <line x1="12" y1="19" x2="12" y2="23"></line>
+              <line x1="8" y1="23" x2="16" y2="23"></line>
+            </svg>
+          </div>
+        </div>
+        <div class="voice-status" id="voiceStatus">点击开始录音</div>
+        <div class="voice-timer" id="voiceTimer">00:00</div>
+        <div class="voice-transcript" id="voiceTranscript"></div>
+        <div class="voice-actions">
+          <button class="btn btn-primary" id="voiceStartBtn">开始录音</button>
+          <button class="btn btn-secondary" id="voiceInsertBtn" style="display:none;">插入文字</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Link input modal -->
+  <div class="modal-overlay" id="linkModal" style="display:none;">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3>插入链接</h3>
+        <button class="icon-btn" id="closeLinkModal">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>链接地址</label>
+          <input type="url" id="linkUrlInput" placeholder="https://example.com">
+        </div>
+        <div class="form-group">
+          <label>显示文字 (可选)</label>
+          <input type="text" id="linkTextInput" placeholder="链接文字">
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-secondary" id="cancelLinkBtn">取消</button>
+          <button class="btn btn-primary" id="insertLinkBtn">插入</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden file input -->
+  <input type="file" id="imageInput" accept="image/*" style="display:none;" multiple>
+
+  <script src="app.js"></script>
+</body>
+</html>
