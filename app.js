@@ -1,14 +1,268 @@
 /* ===========================================
    LiteNote - Main Application Logic
+   With Firebase Cloud Sync Support
    =========================================== */
 
 (function () {
   'use strict';
 
-  // ---- Storage ----
+  // ==========================================
+  // Configuration
+  // ==========================================
   const STORAGE_KEY = 'litenote_notes';
+  const CONFIG_KEY = 'litenote_firebase_config';
+  const SAVE_DEBOUNCE = 300;
 
-  function loadNotes() {
+  // ==========================================
+  // Firebase Module
+  // ==========================================
+  let db = null;
+  let auth = null;
+  let currentUser = null;
+  let unsubscribeSnapshot = null;
+  let firebaseReady = false;
+  let isSyncing = false;
+
+  function getStoredConfig() {
+    try {
+      return JSON.parse(localStorage.getItem(CONFIG_KEY));
+    } catch { return null; }
+  }
+
+  function saveConfig(config) {
+    localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+  }
+
+  function clearConfig() {
+    localStorage.removeItem(CONFIG_KEY);
+  }
+
+  function initFirebase() {
+    const config = getStoredConfig();
+    if (!config || !config.apiKey || typeof firebase === 'undefined') return false;
+
+    try {
+      if (!firebase.apps.length) {
+        firebase.initializeApp(config);
+      }
+      auth = firebase.auth();
+      db = firebase.firestore();
+      firebaseReady = true;
+
+      auth.onAuthStateChanged(handleAuthStateChange);
+      return true;
+    } catch (e) {
+      console.error('Firebase init error:', e);
+      return false;
+    }
+  }
+
+  // ---- Firestore CRUD ----
+  function getUserNotesRef() {
+    if (!db || !currentUser) return null;
+    return db.collection('users').doc(currentUser.uid).collection('notes');
+  }
+
+  async function loadNotesFromCloud() {
+    const ref = getUserNotesRef();
+    if (!ref) return null;
+
+    try {
+      const snapshot = await ref.orderBy('updatedAt', 'desc').get();
+      return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    } catch (e) {
+      console.error('Load cloud notes error:', e);
+      return null;
+    }
+  }
+
+  async function saveNoteToCloud(note) {
+    const ref = getUserNotesRef();
+    if (!ref) return;
+
+    try {
+      // Firestore has 1MB doc limit; skip if content is too large
+      const contentSize = new Blob([JSON.stringify(note)]).size;
+      if (contentSize > 900000) {
+        console.warn('Note too large for cloud sync, saving locally only');
+        return;
+      }
+      await ref.doc(note.id).set(note, { merge: true });
+    } catch (e) {
+      console.error('Save to cloud error:', e);
+    }
+  }
+
+  async function deleteNoteFromCloud(noteId) {
+    const ref = getUserNotesRef();
+    if (!ref) return;
+
+    try {
+      await ref.doc(noteId).delete();
+    } catch (e) {
+      console.error('Delete from cloud error:', e);
+    }
+  }
+
+  // ---- Sync Logic ----
+  async function syncNotes() {
+    if (!currentUser || !db || isSyncing) return;
+
+    isSyncing = true;
+    updateSyncStatus('syncing');
+
+    try {
+      const cloudNotes = await loadNotesFromCloud();
+      if (!cloudNotes) {
+        isSyncing = false;
+        updateSyncStatus('error');
+        return;
+      }
+
+      const localNotes = loadNotesLocal();
+      const merged = mergeNotes(localNotes, cloudNotes);
+
+      // Save merged result locally
+      saveNotesLocal(merged);
+
+      // Push any local-only or newer-local notes to cloud
+      const cloudIds = new Set(cloudNotes.map(n => n.id));
+      for (const note of merged) {
+        const cloudNote = cloudNotes.find(c => c.id === note.id);
+        if (!cloudNote || note.updatedAt > cloudNote.updatedAt) {
+          await saveNoteToCloud(note);
+        }
+      }
+
+      notes = merged;
+      renderNoteList(searchInput.value);
+
+      // Refresh editor if current note was updated
+      if (activeNoteId) {
+        const updated = notes.find(n => n.id === activeNoteId);
+        if (updated) {
+          noteTitle.value = updated.title || '';
+          noteDate.textContent = formatDate(updated.updatedAt);
+          // Only update content if it actually changed
+          if (editorBody.innerHTML !== updated.content) {
+            editorBody.innerHTML = updated.content || '';
+            rebindImageDeleteButtons();
+          }
+        }
+      }
+
+      updateSyncStatus('synced');
+    } catch (e) {
+      console.error('Sync error:', e);
+      updateSyncStatus('error');
+    }
+
+    isSyncing = false;
+  }
+
+  function mergeNotes(localNotes, cloudNotes) {
+    const map = new Map();
+
+    // Add all cloud notes
+    for (const note of cloudNotes) {
+      map.set(note.id, note);
+    }
+
+    // Merge local notes
+    for (const note of localNotes) {
+      const existing = map.get(note.id);
+      if (!existing) {
+        // Local-only note: add it
+        map.set(note.id, note);
+      } else if (note.updatedAt > existing.updatedAt) {
+        // Local is newer: use local
+        map.set(note.id, note);
+      }
+      // Otherwise cloud version is newer or same: keep cloud
+    }
+
+    const result = Array.from(map.values());
+    result.sort((a, b) => b.updatedAt - a.updatedAt);
+    return result;
+  }
+
+  function startRealtimeSync() {
+    stopRealtimeSync();
+
+    const ref = getUserNotesRef();
+    if (!ref) return;
+
+    unsubscribeSnapshot = ref.onSnapshot((snapshot) => {
+      if (isSyncing) return;
+
+      const cloudNotes = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const localNotes = loadNotesLocal();
+      const merged = mergeNotes(localNotes, cloudNotes);
+
+      saveNotesLocal(merged);
+      notes = merged;
+      renderNoteList(searchInput.value);
+
+      // Refresh editor if viewing a note that was updated from another device
+      if (activeNoteId) {
+        const updated = notes.find(n => n.id === activeNoteId);
+        if (updated && editorBody.innerHTML !== updated.content) {
+          editorBody.innerHTML = updated.content || '';
+          noteTitle.value = updated.title || '';
+          noteDate.textContent = formatDate(updated.updatedAt);
+          rebindImageDeleteButtons();
+        }
+      }
+
+      updateSyncStatus('synced');
+    }, (error) => {
+      console.error('Realtime sync error:', error);
+      updateSyncStatus('error');
+    });
+  }
+
+  function stopRealtimeSync() {
+    if (unsubscribeSnapshot) {
+      unsubscribeSnapshot();
+      unsubscribeSnapshot = null;
+    }
+  }
+
+  // ---- Auth ----
+  async function loginUser(email, password) {
+    if (!auth) throw new Error('云同步未配置');
+    return auth.signInWithEmailAndPassword(email, password);
+  }
+
+  async function registerUser(email, password) {
+    if (!auth) throw new Error('云同步未配置');
+    return auth.createUserWithEmailAndPassword(email, password);
+  }
+
+  async function logoutUser() {
+    if (!auth) return;
+    stopRealtimeSync();
+    await auth.signOut();
+  }
+
+  function handleAuthStateChange(user) {
+    currentUser = user;
+    updateAuthUI();
+
+    if (user) {
+      syncNotes().then(() => {
+        startRealtimeSync();
+      });
+    } else {
+      stopRealtimeSync();
+      updateSyncStatus('offline');
+    }
+  }
+
+  // ==========================================
+  // Local Storage
+  // ==========================================
+  function loadNotesLocal() {
     try {
       return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
     } catch {
@@ -16,10 +270,13 @@
     }
   }
 
-  function saveNotes(notes) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+  function saveNotesLocal(notesData) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(notesData));
   }
 
+  // ==========================================
+  // Utility
+  // ==========================================
   function generateId() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
@@ -30,12 +287,35 @@
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
-  // ---- State ----
-  let notes = loadNotes();
+  function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  function showToast(message, type) {
+    const container = document.getElementById('toastContainer');
+    const toast = document.createElement('div');
+    toast.className = 'toast toast-' + (type || 'info');
+    toast.textContent = message;
+    container.appendChild(toast);
+
+    setTimeout(() => {
+      toast.classList.add('toast-hide');
+      setTimeout(() => toast.remove(), 300);
+    }, 3000);
+  }
+
+  // ==========================================
+  // State
+  // ==========================================
+  let notes = loadNotesLocal();
   let activeNoteId = null;
   let saveTimeout = null;
 
-  // ---- DOM Elements ----
+  // ==========================================
+  // DOM Elements
+  // ==========================================
   const $ = (sel) => document.querySelector(sel);
   const sidebar = $('#sidebar');
   const noteList = $('#noteList');
@@ -48,13 +328,259 @@
   const slashMenu = $('#slashMenu');
   const imageInput = $('#imageInput');
 
-  // ---- Sidebar Toggle ----
+  // Auth elements
+  const authSection = $('#authSection');
+  const authGuest = $('#authGuest');
+  const authUser = $('#authUser');
+  const userAvatar = $('#userAvatar');
+  const userEmail = $('#userEmail');
+  const syncStatus = $('#syncStatus');
+  const syncText = $('#syncText');
+
+  // Auth modal
+  const authModal = $('#authModal');
+  const authModalTitle = $('#authModalTitle');
+  const authEmailInput = $('#authEmailInput');
+  const authPasswordInput = $('#authPasswordInput');
+  const authError = $('#authError');
+  const authSubmitBtn = $('#authSubmitBtn');
+  const authSwitchBtn = $('#authSwitchBtn');
+
+  // Settings modal
+  const settingsModal = $('#settingsModal');
+  const firebaseConfigInput = $('#firebaseConfigInput');
+  const configStatus = $('#configStatus');
+
+  let authMode = 'login'; // 'login' or 'register'
+
+  // ==========================================
+  // Auth UI
+  // ==========================================
+  function updateAuthUI() {
+    if (currentUser) {
+      authGuest.style.display = 'none';
+      authUser.style.display = 'block';
+      const email = currentUser.email || '';
+      userEmail.textContent = email;
+      userAvatar.textContent = email.charAt(0).toUpperCase();
+    } else {
+      authGuest.style.display = 'block';
+      authUser.style.display = 'none';
+    }
+
+    // Show/hide login button based on Firebase config
+    if (!firebaseReady) {
+      $('#showLoginBtn').innerHTML = `
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        配置云同步`;
+    }
+  }
+
+  function updateSyncStatus(status) {
+    const dot = syncStatus.querySelector('.sync-dot');
+    dot.className = 'sync-dot';
+
+    switch (status) {
+      case 'syncing':
+        dot.classList.add('syncing');
+        syncText.textContent = '同步中...';
+        break;
+      case 'synced':
+        dot.classList.add('synced');
+        syncText.textContent = '已同步';
+        break;
+      case 'error':
+        dot.classList.add('error');
+        syncText.textContent = '同步失败';
+        break;
+      case 'offline':
+        dot.classList.add('offline');
+        syncText.textContent = '仅本地';
+        break;
+    }
+  }
+
+  // ---- Auth Modal ----
+  $('#showLoginBtn').addEventListener('click', () => {
+    if (!firebaseReady) {
+      settingsModal.style.display = 'flex';
+      const config = getStoredConfig();
+      if (config) {
+        firebaseConfigInput.value = JSON.stringify(config, null, 2);
+      }
+      return;
+    }
+    authMode = 'login';
+    authModalTitle.textContent = '登录';
+    authSubmitBtn.textContent = '登录';
+    authSwitchBtn.textContent = '没有账号？注册';
+    authEmailInput.value = '';
+    authPasswordInput.value = '';
+    authError.style.display = 'none';
+    authModal.style.display = 'flex';
+    authEmailInput.focus();
+  });
+
+  $('#closeAuthModal').addEventListener('click', () => {
+    authModal.style.display = 'none';
+  });
+
+  authSwitchBtn.addEventListener('click', () => {
+    if (authMode === 'login') {
+      authMode = 'register';
+      authModalTitle.textContent = '注册';
+      authSubmitBtn.textContent = '注册';
+      authSwitchBtn.textContent = '已有账号？登录';
+    } else {
+      authMode = 'login';
+      authModalTitle.textContent = '登录';
+      authSubmitBtn.textContent = '登录';
+      authSwitchBtn.textContent = '没有账号？注册';
+    }
+    authError.style.display = 'none';
+  });
+
+  authSubmitBtn.addEventListener('click', handleAuthSubmit);
+
+  authPasswordInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') handleAuthSubmit();
+  });
+
+  authEmailInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') authPasswordInput.focus();
+  });
+
+  async function handleAuthSubmit() {
+    const email = authEmailInput.value.trim();
+    const password = authPasswordInput.value;
+
+    if (!email || !password) {
+      showAuthError('请输入邮箱和密码');
+      return;
+    }
+    if (password.length < 6) {
+      showAuthError('密码至少6位');
+      return;
+    }
+
+    authSubmitBtn.disabled = true;
+    authSubmitBtn.textContent = '请稍候...';
+
+    try {
+      if (authMode === 'login') {
+        await loginUser(email, password);
+        showToast('登录成功', 'success');
+      } else {
+        await registerUser(email, password);
+        showToast('注册成功', 'success');
+      }
+      authModal.style.display = 'none';
+    } catch (e) {
+      const msg = getAuthErrorMessage(e.code);
+      showAuthError(msg);
+    }
+
+    authSubmitBtn.disabled = false;
+    authSubmitBtn.textContent = authMode === 'login' ? '登录' : '注册';
+  }
+
+  function showAuthError(msg) {
+    authError.textContent = msg;
+    authError.style.display = 'block';
+  }
+
+  function getAuthErrorMessage(code) {
+    const messages = {
+      'auth/email-already-in-use': '该邮箱已被注册',
+      'auth/invalid-email': '邮箱格式不正确',
+      'auth/user-not-found': '用户不存在',
+      'auth/wrong-password': '密码错误',
+      'auth/weak-password': '密码太弱，至少6位',
+      'auth/too-many-requests': '尝试次数过多，请稍后再试',
+      'auth/invalid-credential': '邮箱或密码错误',
+      'auth/network-request-failed': '网络连接失败',
+    };
+    return messages[code] || '操作失败: ' + (code || '未知错误');
+  }
+
+  $('#logoutBtn').addEventListener('click', async () => {
+    try {
+      await logoutUser();
+      currentUser = null;
+      updateAuthUI();
+      showToast('已退出登录', 'info');
+    } catch (e) {
+      showToast('退出失败', 'error');
+    }
+  });
+
+  // ---- Settings Modal ----
+  $('#settingsBtn').addEventListener('click', () => {
+    const config = getStoredConfig();
+    if (config) {
+      firebaseConfigInput.value = JSON.stringify(config, null, 2);
+      configStatus.innerHTML = '<span class="config-active">已配置</span>';
+    } else {
+      firebaseConfigInput.value = '';
+      configStatus.innerHTML = '<span class="config-inactive">未配置</span>';
+    }
+    settingsModal.style.display = 'flex';
+  });
+
+  $('#closeSettingsModal').addEventListener('click', () => {
+    settingsModal.style.display = 'none';
+  });
+
+  $('#saveConfigBtn').addEventListener('click', () => {
+    const raw = firebaseConfigInput.value.trim();
+    if (!raw) {
+      showToast('请粘贴 Firebase 配置', 'error');
+      return;
+    }
+
+    try {
+      const config = JSON.parse(raw);
+      if (!config.apiKey || !config.projectId) {
+        showToast('配置缺少 apiKey 或 projectId', 'error');
+        return;
+      }
+      saveConfig(config);
+      showToast('配置已保存，页面将重新加载', 'success');
+      setTimeout(() => location.reload(), 1000);
+    } catch {
+      showToast('JSON 格式不正确', 'error');
+    }
+  });
+
+  $('#clearConfigBtn').addEventListener('click', () => {
+    if (!confirm('确定要清除云同步配置吗？')) return;
+    clearConfig();
+    showToast('配置已清除，页面将重新加载', 'info');
+    setTimeout(() => location.reload(), 1000);
+  });
+
+  // Close modals on overlay click
+  [authModal, settingsModal].forEach((modal) => {
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.style.display = 'none';
+    });
+  });
+
+  // ==========================================
+  // Sidebar Toggle
+  // ==========================================
   $('#toggleSidebar').addEventListener('click', () => {
     sidebar.classList.toggle('collapsed');
   });
 
-  // ---- Render Note List ----
-  function renderNoteList(filter = '') {
+  // ==========================================
+  // Render Note List
+  // ==========================================
+  function renderNoteList(filter) {
+    filter = filter || '';
     const lowerFilter = filter.toLowerCase();
     const filtered = notes.filter((n) => {
       if (!lowerFilter) return true;
@@ -64,7 +590,6 @@
       );
     });
 
-    // Sort by updatedAt desc
     filtered.sort((a, b) => b.updatedAt - a.updatedAt);
 
     noteList.innerHTML = '';
@@ -73,7 +598,7 @@
       el.className = 'note-item' + (note.id === activeNoteId ? ' active' : '');
       el.dataset.id = note.id;
       el.innerHTML = `
-        <div class="note-item-icon">${note.icon || '📄'}</div>
+        <div class="note-item-icon">${note.icon || '\u{1F4C4}'}</div>
         <div class="note-item-content">
           <div class="note-item-title">${escapeHtml(note.title || '无标题')}</div>
           <div class="note-item-date">${formatDate(note.updatedAt)}</div>
@@ -84,25 +609,23 @@
     });
   }
 
-  function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
-  }
-
-  // ---- Create Note ----
+  // ==========================================
+  // Create Note
+  // ==========================================
   function createNote() {
     const note = {
       id: generateId(),
       title: '',
       content: '',
       textContent: '',
-      icon: '📄',
+      icon: '\u{1F4C4}',
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
     notes.unshift(note);
-    saveNotes(notes);
+    saveNotesLocal(notes);
+    if (currentUser) saveNoteToCloud(note);
+
     openNote(note.id);
     renderNoteList(searchInput.value);
     noteTitle.focus();
@@ -110,7 +633,9 @@
 
   $('#newNoteBtn').addEventListener('click', createNote);
 
-  // ---- Open Note ----
+  // ==========================================
+  // Open Note
+  // ==========================================
   function openNote(id) {
     const note = notes.find((n) => n.id === id);
     if (!note) return;
@@ -123,7 +648,11 @@
     noteDate.textContent = formatDate(note.updatedAt);
     editorBody.innerHTML = note.content || '';
 
-    // Re-bind image delete buttons
+    rebindImageDeleteButtons();
+    renderNoteList(searchInput.value);
+  }
+
+  function rebindImageDeleteButtons() {
     editorBody.querySelectorAll('.image-delete').forEach((btn) => {
       btn.addEventListener('click', function (e) {
         e.preventDefault();
@@ -132,14 +661,14 @@
         scheduleSave();
       });
     });
-
-    renderNoteList(searchInput.value);
   }
 
-  // ---- Save Note ----
+  // ==========================================
+  // Save Note
+  // ==========================================
   function scheduleSave() {
     clearTimeout(saveTimeout);
-    saveTimeout = setTimeout(saveCurrentNote, 300);
+    saveTimeout = setTimeout(saveCurrentNote, SAVE_DEBOUNCE);
   }
 
   function saveCurrentNote() {
@@ -151,33 +680,54 @@
     note.content = editorBody.innerHTML;
     note.textContent = editorBody.textContent;
     note.updatedAt = Date.now();
-    saveNotes(notes);
+
+    saveNotesLocal(notes);
     noteDate.textContent = formatDate(note.updatedAt);
     renderNoteList(searchInput.value);
+
+    // Sync to cloud
+    if (currentUser) {
+      updateSyncStatus('syncing');
+      saveNoteToCloud(note).then(() => {
+        updateSyncStatus('synced');
+      }).catch(() => {
+        updateSyncStatus('error');
+      });
+    }
   }
 
   noteTitle.addEventListener('input', scheduleSave);
   editorBody.addEventListener('input', scheduleSave);
 
-  // ---- Delete Note ----
+  // ==========================================
+  // Delete Note
+  // ==========================================
   $('#deleteNoteBtn').addEventListener('click', () => {
     if (!activeNoteId) return;
     if (!confirm('确定要删除这个笔记吗？')) return;
 
-    notes = notes.filter((n) => n.id !== activeNoteId);
-    saveNotes(notes);
+    const deletedId = activeNoteId;
+    notes = notes.filter((n) => n.id !== deletedId);
+    saveNotesLocal(notes);
+
+    if (currentUser) deleteNoteFromCloud(deletedId);
+
     activeNoteId = null;
     emptyState.style.display = '';
     editorContainer.style.display = 'none';
     renderNoteList(searchInput.value);
   });
 
-  // ---- Search ----
+  // ==========================================
+  // Search
+  // ==========================================
   searchInput.addEventListener('input', () => {
     renderNoteList(searchInput.value);
   });
 
-  // ---- Toolbar Commands ----
+  // ==========================================
+  // Toolbar Commands
+  // ==========================================
   document.querySelectorAll('.toolbar-btn[data-command]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const cmd = btn.dataset.command;
@@ -192,7 +742,9 @@
     });
   });
 
-  // ---- Image Upload ----
+  // ==========================================
+  // Image Upload
+  // ==========================================
   $('#addImageBtn').addEventListener('click', () => {
     imageInput.click();
   });
@@ -230,7 +782,6 @@
       wrapper.appendChild(delBtn);
 
       insertNodeAtCursor(wrapper);
-      // Add empty line after image
       const p = document.createElement('p');
       p.innerHTML = '<br>';
       wrapper.after(p);
@@ -267,7 +818,9 @@
     }
   });
 
-  // ---- Link Insert ----
+  // ==========================================
+  // Link Insert
+  // ==========================================
   const linkModal = $('#linkModal');
   const linkUrlInput = $('#linkUrlInput');
   const linkTextInput = $('#linkTextInput');
@@ -307,7 +860,6 @@
 
     editorBody.focus();
 
-    // Create a bookmark-style card
     const card = document.createElement('a');
     card.className = 'link-bookmark';
     card.href = url;
@@ -335,7 +887,9 @@
     scheduleSave();
   }
 
-  // ---- Voice Recording ----
+  // ==========================================
+  // Voice Recording
+  // ==========================================
   const voiceModal = $('#voiceModal');
   const voiceCircle = $('#voiceCircle');
   const voiceStatus = $('#voiceStatus');
@@ -352,9 +906,7 @@
 
   function initSpeechRecognition() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      return null;
-    }
+    if (!SpeechRecognition) return null;
 
     const rec = new SpeechRecognition();
     rec.lang = 'zh-CN';
@@ -374,9 +926,7 @@
       }
       transcriptText = final;
       voiceTranscript.textContent = final + (interim ? interim : '');
-      if (final) {
-        voiceInsertBtn.style.display = '';
-      }
+      if (final) voiceInsertBtn.style.display = '';
     };
 
     rec.onerror = (event) => {
@@ -391,12 +941,7 @@
 
     rec.onend = () => {
       if (isRecording) {
-        // Auto-restart if still recording
-        try {
-          rec.start();
-        } catch {
-          stopRecording();
-        }
+        try { rec.start(); } catch { stopRecording(); }
       }
     };
 
@@ -432,7 +977,7 @@
 
     try {
       recognition.start();
-    } catch (e) {
+    } catch {
       voiceStatus.textContent = '无法启动语音识别';
       stopRecording();
     }
@@ -448,11 +993,7 @@
     voiceStartBtn.classList.remove('btn-secondary');
 
     if (recognition) {
-      try {
-        recognition.stop();
-      } catch {
-        // ignore
-      }
+      try { recognition.stop(); } catch { /* ignore */ }
       recognition = null;
     }
   }
@@ -476,11 +1017,8 @@
   });
 
   voiceStartBtn.addEventListener('click', () => {
-    if (isRecording) {
-      stopRecording();
-    } else {
-      startRecording();
-    }
+    if (isRecording) stopRecording();
+    else startRecording();
   });
 
   voiceInsertBtn.addEventListener('click', () => {
@@ -511,7 +1049,9 @@
     scheduleSave();
   });
 
-  // ---- Slash Command Menu ----
+  // ==========================================
+  // Slash Command Menu
+  // ==========================================
   let slashActive = false;
   let slashRange = null;
   let slashSelectedIndex = 0;
@@ -535,7 +1075,6 @@
       }
     }
 
-    // Handle Tab for indent
     if (e.key === 'Tab') {
       e.preventDefault();
       document.execCommand('insertText', false, '    ');
@@ -551,18 +1090,13 @@
 
     if (textNode.nodeType === Node.TEXT_NODE) {
       const text = textNode.textContent;
-      const offset = range.startOffset;
-
-      // Check if the last character typed created a "/" at the beginning of a block
       if (text === '/' || (text.endsWith('/') && (text.length === 1 || text.charAt(text.length - 2) === '\n'))) {
         showSlashMenu(range);
         return;
       }
     }
 
-    if (slashActive) {
-      hideSlashMenu();
-    }
+    if (slashActive) hideSlashMenu();
   });
 
   function showSlashMenu(range) {
@@ -571,7 +1105,6 @@
     slashSelectedIndex = 0;
     updateSlashSelection();
 
-    // Position the menu
     const rect = range.getBoundingClientRect();
     const editorRect = editorBody.getBoundingClientRect();
     slashMenu.style.display = 'block';
@@ -599,9 +1132,7 @@
   function executeSlashCommand(type) {
     hideSlashMenu();
 
-    // Remove the "/" character
     if (slashRange) {
-      const sel = window.getSelection();
       const textNode = slashRange.startContainer;
       if (textNode.nodeType === Node.TEXT_NODE) {
         const slashIndex = textNode.textContent.lastIndexOf('/');
@@ -614,54 +1145,35 @@
     editorBody.focus();
 
     switch (type) {
-      case 'h1':
-        document.execCommand('formatBlock', false, 'H1');
-        break;
-      case 'h2':
-        document.execCommand('formatBlock', false, 'H2');
-        break;
-      case 'h3':
-        document.execCommand('formatBlock', false, 'H3');
-        break;
-      case 'ul':
-        document.execCommand('insertUnorderedList', false, null);
-        break;
-      case 'ol':
-        document.execCommand('insertOrderedList', false, null);
-        break;
-      case 'quote':
-        document.execCommand('formatBlock', false, 'BLOCKQUOTE');
-        break;
-      case 'code':
-        document.execCommand('formatBlock', false, 'PRE');
-        break;
-      case 'image':
-        imageInput.click();
-        break;
+      case 'h1': document.execCommand('formatBlock', false, 'H1'); break;
+      case 'h2': document.execCommand('formatBlock', false, 'H2'); break;
+      case 'h3': document.execCommand('formatBlock', false, 'H3'); break;
+      case 'ul': document.execCommand('insertUnorderedList', false, null); break;
+      case 'ol': document.execCommand('insertOrderedList', false, null); break;
+      case 'quote': document.execCommand('formatBlock', false, 'BLOCKQUOTE'); break;
+      case 'code': document.execCommand('formatBlock', false, 'PRE'); break;
+      case 'image': imageInput.click(); break;
       case 'link':
         linkUrlInput.value = '';
         linkTextInput.value = '';
         linkModal.style.display = 'flex';
         linkUrlInput.focus();
         break;
-      case 'voice':
-        $('#addVoiceBtn').click();
-        break;
-      case 'divider':
-        document.execCommand('insertHorizontalRule', false, null);
-        break;
+      case 'voice': $('#addVoiceBtn').click(); break;
+      case 'divider': document.execCommand('insertHorizontalRule', false, null); break;
     }
     scheduleSave();
   }
 
-  // ---- Helper: Insert node at cursor ----
+  // ==========================================
+  // Helper: Insert node at cursor
+  // ==========================================
   function insertNodeAtCursor(node) {
     const sel = window.getSelection();
     if (sel.rangeCount) {
       const range = sel.getRangeAt(0);
       range.collapse(false);
       range.insertNode(node);
-      // Move cursor after node
       range.setStartAfter(node);
       range.collapse(true);
       sel.removeAllRanges();
@@ -671,27 +1183,22 @@
     }
   }
 
-  // ---- Keyboard Shortcuts ----
+  // ==========================================
+  // Keyboard Shortcuts
+  // ==========================================
   document.addEventListener('keydown', (e) => {
-    // Ctrl/Cmd + N: new note
     if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
       e.preventDefault();
       createNote();
     }
-
-    // Ctrl/Cmd + S: force save
     if ((e.ctrlKey || e.metaKey) && e.key === 's') {
       e.preventDefault();
       saveCurrentNote();
     }
-
-    // Ctrl/Cmd + /: toggle sidebar
     if ((e.ctrlKey || e.metaKey) && e.key === '/') {
       e.preventDefault();
       sidebar.classList.toggle('collapsed');
     }
-
-    // Ctrl/Cmd + K: search focus
     if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
       e.preventDefault();
       searchInput.focus();
@@ -699,7 +1206,9 @@
     }
   });
 
-  // ---- Close modals on overlay click ----
+  // ==========================================
+  // Close modals on overlay click
+  // ==========================================
   [linkModal, voiceModal].forEach((modal) => {
     modal.addEventListener('click', (e) => {
       if (e.target === modal) {
@@ -709,7 +1218,9 @@
     });
   });
 
-  // ---- Title Enter key ----
+  // ==========================================
+  // Title Enter key
+  // ==========================================
   noteTitle.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -717,11 +1228,10 @@
     }
   });
 
-  // ---- Init ----
+  // ==========================================
+  // Initialize
+  // ==========================================
+  initFirebase();
+  updateAuthUI();
   renderNoteList();
-
-  // Show empty state or open last note
-  if (notes.length > 0) {
-    // Don't auto-open - let user choose
-  }
 })();

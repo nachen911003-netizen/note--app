@@ -19,11 +19,51 @@
         </svg>
         <span>LiteNote</span>
       </div>
-      <button class="icon-btn" id="toggleSidebar" title="收起侧边栏">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M11 19l-7-7 7-7"></path>
-        </svg>
-      </button>
+      <div class="sidebar-header-actions">
+        <button class="icon-btn" id="settingsBtn" title="云同步设置">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+        <button class="icon-btn" id="toggleSidebar" title="收起侧边栏">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 19l-7-7 7-7"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Auth Section -->
+    <div class="sidebar-auth" id="authSection">
+      <div id="authGuest">
+        <button class="auth-login-btn" id="showLoginBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+            <circle cx="12" cy="7" r="4"></circle>
+          </svg>
+          登录 · 开启云同步
+        </button>
+      </div>
+      <div id="authUser" style="display:none;">
+        <div class="user-info-row">
+          <div class="user-avatar" id="userAvatar">U</div>
+          <div class="user-details">
+            <div class="user-email" id="userEmail"></div>
+            <div class="sync-status" id="syncStatus">
+              <span class="sync-dot synced"></span>
+              <span id="syncText">已同步</span>
+            </div>
+          </div>
+          <button class="icon-btn" id="logoutBtn" title="退出登录">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
     </div>
 
     <div class="sidebar-actions">
@@ -316,8 +356,91 @@
     </div>
   </div>
 
+  <!-- Auth Modal -->
+  <div class="modal-overlay" id="authModal" style="display:none;">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3 id="authModalTitle">登录</h3>
+        <button class="icon-btn" id="closeAuthModal">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>邮箱</label>
+          <input type="email" id="authEmailInput" placeholder="your@email.com" autocomplete="email">
+        </div>
+        <div class="form-group">
+          <label>密码</label>
+          <input type="password" id="authPasswordInput" placeholder="至少6位密码" autocomplete="current-password">
+        </div>
+        <div class="auth-error" id="authError" style="display:none;"></div>
+        <div class="form-actions auth-form-actions">
+          <button class="btn btn-link" id="authSwitchBtn">没有账号？注册</button>
+          <button class="btn btn-primary" id="authSubmitBtn">登录</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-overlay" id="settingsModal" style="display:none;">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>云同步设置</h3>
+        <button class="icon-btn" id="closeSettingsModal">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="settings-hint">粘贴你的 Firebase 项目配置 JSON，即可启用云端同步功能。</p>
+        <div class="form-group">
+          <label>Firebase 配置</label>
+          <textarea id="firebaseConfigInput" rows="8" placeholder='{
+  "apiKey": "AIza...",
+  "authDomain": "your-project.firebaseapp.com",
+  "projectId": "your-project",
+  "storageBucket": "your-project.appspot.com",
+  "messagingSenderId": "123456789",
+  "appId": "1:123456789:web:abc123"
+}'></textarea>
+        </div>
+        <div id="configStatus"></div>
+        <div class="form-actions">
+          <button class="btn btn-secondary" id="clearConfigBtn">清除配置</button>
+          <button class="btn btn-primary" id="saveConfigBtn">保存并启用</button>
+        </div>
+        <div class="settings-guide">
+          <h4>如何获取 Firebase 配置？</h4>
+          <ol>
+            <li>访问 <a href="https://console.firebase.google.com" target="_blank" rel="noopener">Firebase 控制台</a>，创建新项目</li>
+            <li>在项目设置中，添加"Web 应用"</li>
+            <li>开启 <strong>Authentication</strong>（登录方式选"电子邮件/密码"）</li>
+            <li>开启 <strong>Cloud Firestore</strong>（选择测试模式）</li>
+            <li>回到项目设置 → 常规 → 你的应用 → 复制 firebaseConfig 对象</li>
+            <li>粘贴到上方输入框，点击"保存并启用"</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast container -->
+  <div class="toast-container" id="toastContainer"></div>
+
   <!-- Hidden file input -->
   <input type="file" id="imageInput" accept="image/*" style="display:none;" multiple>
+
+  <!-- Firebase SDK (compat mode for vanilla JS) -->
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
 
   <script src="app.js"></script>
 </body>
