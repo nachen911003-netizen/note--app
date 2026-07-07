@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>紫微问道 · 紫微斗数排盘与每日运势</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="container header-inner">
+    <div class="brand">
+      <span class="brand-glyph">紫</span>
+      <div class="brand-text">
+        <h1>紫微问道</h1>
+        <p>紫微斗数排盘 · 每日运势 · 择日建议</p>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+
+  <!-- 出生资料输入 -->
+  <section id="input-section" class="panel">
+    <h2 class="panel-title">开始排盘</h2>
+    <p class="panel-hint">输入您的阳历出生日期、时辰与性别，系统将依据真实天文历法换算农历并起紫微斗数命盘。</p>
+    <form id="birth-form" class="birth-form">
+      <div class="field">
+        <label for="birth-date">出生日期（阳历）</label>
+        <input type="date" id="birth-date" name="birth-date" min="1900-02-01" max="2100-12-31" required>
+      </div>
+      <div class="field">
+        <label for="birth-hour">出生时辰</label>
+        <select id="birth-hour" name="birth-hour" required></select>
+      </div>
+      <div class="field">
+        <label>性别</label>
+        <div class="radio-group">
+          <label class="radio-pill"><input type="radio" name="gender" value="男" checked><span>男</span></label>
+          <label class="radio-pill"><input type="radio" name="gender" value="女"><span>女</span></label>
+        </div>
+      </div>
+      <button type="submit" class="btn-primary">开始排盘</button>
+    </form>
+    <p id="input-error" class="error-text" hidden></p>
+  </section>
+
+  <!-- 结果区域 -->
+  <section id="result-section" hidden>
+
+    <nav class="tabs" id="tabs">
+      <button class="tab-btn active" data-tab="chart">命盘</button>
+      <button class="tab-btn" data-tab="fortune">今日运势</button>
+      <button class="tab-btn" data-tab="advisor">择日建议</button>
+    </nav>
+
+    <!-- 命盘 -->
+    <div class="tab-panel active" id="tab-chart">
+      <div class="panel">
+        <div id="chart-summary" class="chart-summary"></div>
+        <div class="ziwei-grid-wrapper">
+          <div id="ziwei-grid" class="ziwei-grid"></div>
+        </div>
+        <p class="disclaimer">本排盘涵盖十四主星、四化及禄存／擎羊／陀罗／天魁／天钺／左辅／右弼／文昌／文曲／地空／地劫，未纳入火星、铃星等次要煞星与大限详细推算，供参考娱乐使用。</p>
+      </div>
+    </div>
+
+    <!-- 今日运势 -->
+    <div class="tab-panel" id="tab-fortune">
+      <div class="panel">
+        <div class="fortune-controls">
+          <label for="fortune-date">查询日期</label>
+          <input type="date" id="fortune-date">
+          <button id="fortune-refresh" class="btn-secondary">查看运势</button>
+        </div>
+        <div id="fortune-result"></div>
+      </div>
+    </div>
+
+    <!-- 择日建议 -->
+    <div class="tab-panel" id="tab-advisor">
+      <div class="panel">
+        <div class="advisor-controls">
+          <div class="field">
+            <label for="advisor-category">决策类型</label>
+            <select id="advisor-category"></select>
+          </div>
+          <div class="field">
+            <label for="advisor-start">起始日期</label>
+            <input type="date" id="advisor-start">
+          </div>
+          <div class="field">
+            <label for="advisor-range">搜索天数</label>
+            <select id="advisor-range">
+              <option value="30">30 天</option>
+              <option value="60" selected>60 天</option>
+              <option value="90">90 天</option>
+            </select>
+          </div>
+          <button id="advisor-run" class="btn-secondary">寻找吉日</button>
+        </div>
+        <div id="advisor-result"></div>
+      </div>
+    </div>
+
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="container">
+    <p>紫微问道 · 命理排盘基于天文历法自行推算，仅供参考与娱乐，请勿作为人生重大决定的唯一依据。</p>
+  </div>
+</footer>
+
+<script src="js/astro.js"></script>
+<script src="js/lunar.js"></script>
+<script src="js/ziwei.js"></script>
+<script src="js/fortune.js"></script>
+<script src="js/advisor.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
